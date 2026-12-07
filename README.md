@@ -3,6 +3,8 @@
 A fast, colourful 3D endless runner that runs entirely in the browser.
 Three lanes, trains, barriers, coins, power-ups, and an animated low-poly runner.
 
+Supports **online real-time race mode for up to 3 players** (peer-to-peer, same track).
+
 Built with **Three.js** loaded from a CDN. There is **no build step and not a
 single image, model or audio file** — every mesh, texture and sound effect is
 generated in code at runtime.
@@ -18,6 +20,18 @@ generated in code at runtime.
 
 Collect gold coins, use the **Coin Magnet** and **Super Jump** pickups, ride
 ramps onto train roofs, and beat your local high score.
+
+## Online multiplayer (race)
+
+1. On the start screen, enter your name.
+2. Click **CREATE** to make a room code (or type a code and click **JOIN**).
+3. Share the room code with up to 2 friends (max 3 players total).
+4. Everyone presses **Play** — you race on the same track and see each other live.
+
+Notes:
+- Multiplayer is peer-to-peer (WebRTC via Trystero) with no game server.
+- It needs an internet connection and may not connect on some strict/restricted networks.
+- Solo play works exactly as before.
 
 ## Run it locally
 

@@ -5,6 +5,21 @@
 
 import * as THREE from 'three';
 
+let joinRoom = null;
+let selfId = 'solo-' + Math.random().toString(36).slice(2, 9);
+async function loadNet() {
+  if (joinRoom) return true;
+  try {
+    const mod = await import('https://esm.sh/trystero@0.20.1/nostr');
+    joinRoom = mod.joinRoom;
+    selfId = mod.selfId || selfId;
+    return true;
+  } catch (e) {
+    console.warn('Multiplayer unavailable:', e);
+    return false;
+  }
+}
+
 /* ============================================================
    1. CONFIGURATION
    ============================================================ */
@@ -43,9 +58,20 @@ const LANE = CFG.laneX;
    2. SMALL HELPERS
    ============================================================ */
 
-const rand = (a = 0, b = 1) => a + Math.random() * (b - a);
+function makeRng(seed) {
+  let t = (seed >>> 0) || 1;
+  return function () {
+    t += 0x6d2b79f5;
+    let r = Math.imul(t ^ (t >>> 15), t | 1);
+    r ^= r + Math.imul(r ^ (r >>> 7), r | 61);
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+let gameRng = Math.random;
+const rand = (a = 0, b = 1) => a + gameRng() * (b - a);
 const randInt = (a, b) => Math.floor(rand(a, b + 1));
-const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const pick = (arr) => arr[Math.floor(gameRng() * arr.length)];
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp = (a, b, t) => a + (b - a) * t;
 const dampV = (v, target, lambda, dt) => lerp(v, target, 1 - Math.exp(-lambda * dt));
@@ -54,7 +80,7 @@ function shuffled(n) {
   const a = [];
   for (let i = 0; i < n; i++) a.push(i);
   for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(gameRng() * (i + 1));
     [a[i], a[j]] = [a[j], a[i]];
   }
   return a;
@@ -978,7 +1004,7 @@ function gapAhead(lane, frontZ) {
 }
 
 function spawnTrain(lane, zFront, opts = {}) {
-  const ramp = opts.ramp !== undefined ? opts.ramp : Math.random() < 0.5;
+  const ramp = opts.ramp !== undefined ? opts.ramp : rand() < 0.5;
   // Moving trains must not overrun anything already in their lane: no trains
   // may share the lane, and the relative speed is capped so the train cannot
   // close the distance to a barrier/ramp before it despawns.
@@ -1049,40 +1075,40 @@ function spawnChunk(zFront) {
   }
 
   // Occasional power-up
-  if (Math.random() < 0.085 && d > 0.03) {
-    spawnPickup(Math.random() < 0.5 ? 'magnet' : 'boost', randInt(0, 2), zFront - 1);
-    if (Math.random() < 0.5) coinLine(free, zFront - 9, 4, false);
+  if (rand() < 0.085 && d > 0.03) {
+    spawnPickup(rand() < 0.5 ? 'magnet' : 'boost', randInt(0, 2), zFront - 1);
+    if (rand() < 0.5) coinLine(free, zFront - 9, 4, false);
     return 12;
   }
 
-  const r = Math.random();
+  const r = rand();
 
   if (r < 0.15) {
     // Plain coin run
-    len = coinLine(free, zFront - 2, randInt(6, 9), Math.random() < 0.45);
+    len = coinLine(free, zFront - 2, randInt(6, 9), rand() < 0.45);
   } else if (r < 0.38) {
     // Barrier row (never all three lanes -> always an open lane)
-    const kind = Math.random() < 0.55 ? 'low' : 'high';
-    const count = Math.random() < 0.45 ? 1 : 2;
+    const kind = rand() < 0.55 ? 'low' : 'high';
+    const count = rand() < 0.45 ? 1 : 2;
     const lanes = shuffled(3).slice(0, count);
     for (const l of lanes) spawnBarrier(kind, l, zFront);
     const open = [0, 1, 2].find((l) => lanes.indexOf(l) === -1);
-    if (Math.random() < 0.75) coinLine(open, zFront - 5, 4, kind === 'low' && Math.random() < 0.4);
+    if (rand() < 0.75) coinLine(open, zFront - 5, 4, kind === 'low' && rand() < 0.4);
     len = 13;
   } else if (r < 0.6) {
     // Single train
     const lane = randInt(0, 2);
-    const ramp = Math.random() < 0.5;
-    const moving = d > 0.25 && Math.random() < 0.4;
+    const ramp = rand() < 0.5;
+    const moving = d > 0.25 && rand() < 0.4;
     len = spawnTrain(lane, zFront, { ramp, moving });
     const l2 = otherLane(lane);
     coinLine(l2, zFront - 8, 5, false);
   } else if (r < 0.78) {
     // Train + barrier in a different lane, third lane open
     const lane = randInt(0, 2);
-    len = spawnTrain(lane, zFront, { ramp: Math.random() < 0.4, moving: d > 0.4 && Math.random() < 0.5 });
+    len = spawnTrain(lane, zFront, { ramp: rand() < 0.4, moving: d > 0.4 && rand() < 0.5 });
     const l2 = otherLane(lane);
-    const kind = Math.random() < 0.5 ? 'low' : 'high';
+    const kind = rand() < 0.5 ? 'low' : 'high';
     spawnBarrier(kind, l2, zFront - 7);
     const l3 = 3 - lane - l2;
     coinLine(l3, zFront - 6, 4, false);
@@ -1090,15 +1116,15 @@ function spawnChunk(zFront) {
   } else if (r < 0.92) {
     // Double train, one lane open
     const lanes = shuffled(3).slice(0, 2);
-    const moving = d > 0.5 && Math.random() < 0.5;
-    const lenA = spawnTrain(lanes[0], zFront, { ramp: Math.random() < 0.55, moving });
-    const lenB = spawnTrain(lanes[1], zFront, { ramp: Math.random() < 0.35, moving });
+    const moving = d > 0.5 && rand() < 0.5;
+    const lenA = spawnTrain(lanes[0], zFront, { ramp: rand() < 0.55, moving });
+    const lenB = spawnTrain(lanes[1], zFront, { ramp: rand() < 0.35, moving });
     const open = 3 - lanes[0] - lanes[1];
     coinLine(open, zFront - 8, 6, false);
     len = Math.max(lenA, lenB);
   } else {
     // Zig-zag barrier chain
-    const kind = Math.random() < 0.5 ? 'low' : 'high';
+    const kind = rand() < 0.5 ? 'low' : 'high';
     let lane = randInt(0, 2);
     for (let i = 0; i < 3; i++) {
       spawnBarrier(kind, lane, zFront - i * 9);
@@ -1495,6 +1521,15 @@ const ui = {
   btnQuit: document.getElementById('btn-quit'),
   btnAgain: document.getElementById('btn-again'),
   btnMenu: document.getElementById('btn-menu'),
+  mpName: document.getElementById('mp-name'),
+  mpRoom: document.getElementById('mp-room'),
+  mpStatus: document.getElementById('mp-status'),
+  mpPlayers: document.getElementById('mp-players'),
+  btnMpCreate: document.getElementById('btn-mp-create'),
+  btnMpJoin: document.getElementById('btn-mp-join'),
+  btnMpLeave: document.getElementById('btn-mp-leave'),
+  raceBoard: document.getElementById('race-board'),
+  raceResult: document.getElementById('race-result'),
 };
 
 const powerChips = { magnet: null, boost: null };
@@ -1579,6 +1614,397 @@ function toggleMute() {
 }
 
 /* ============================================================
+   15. MULTIPLAYER (online race, P2P via Trystero/Nostr)
+   ============================================================ */
+
+const NET = {
+  room: null,
+  roomCode: '',
+  name: localStorage.getItem('subwaySprint.name') || '',
+  seed: 0,
+  host: false,
+  peers: new Map(), // id -> remote player
+  sendState: null,
+  sendHello: null,
+  sendSeed: null,
+  sendStart: null,
+  sendBye: null,
+  lastSync: 0,
+  status: 'offline',
+};
+
+const PLAYER_COLORS = ['#59d6ff', '#ff7ad9', '#7dff9a'];
+
+function netName() {
+  const n = (ui.mpName.value || NET.name || 'Runner').trim().slice(0, 12) || 'Runner';
+  NET.name = n;
+  ui.mpName.value = n;
+  localStorage.setItem('subwaySprint.name', n);
+  return n;
+}
+
+function makeRoomCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = '';
+  for (let i = 0; i < 4; i++) out += chars[Math.floor(Math.random() * chars.length)];
+  return out;
+}
+
+function setNetStatus(text, cls) {
+  NET.status = text;
+  ui.mpStatus.textContent = text;
+  ui.mpStatus.className = 'mp-status' + (cls ? ' ' + cls : '');
+}
+
+function roomPlayerList() {
+  const list = [{ id: selfId, name: netName(), color: PLAYER_COLORS[0], me: true, alive: G.phase !== 'over' && G.phase !== 'dying' }];
+  for (const p of NET.peers.values()) list.push({ id: p.id, name: p.name, color: p.color, me: false, alive: p.alive });
+  return list;
+}
+
+function renderLobbyPlayers() {
+  ui.mpPlayers.innerHTML = '';
+  if (!NET.room) return;
+  for (const p of roomPlayerList()) {
+    const el = document.createElement('span');
+    el.className = 'mp-pill';
+    el.innerHTML = '<span class="mp-dot" style="background:' + p.color + '"></span>' +
+      escapeHtml(p.name) + (p.me ? ' (you)' : '');
+    ui.mpPlayers.appendChild(el);
+  }
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function makeRemoteRunner(color) {
+  const matBody = new THREE.MeshLambertMaterial({ color });
+  const matAccent = new THREE.MeshLambertMaterial({ color: new THREE.Color(color).offsetHSL(0, 0, -0.18) });
+  const matSkin = new THREE.MeshLambertMaterial({ color: 0xffcfad });
+  const matDark = new THREE.MeshLambertMaterial({ color: 0x2f3544 });
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.0, 0.55), matBody);
+  body.position.set(0, 1.55, 0);
+  g.add(body);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.35, 10, 10), matSkin);
+  head.position.set(0, 2.38, 0);
+  g.add(head);
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.42, 0.2, 10), matAccent);
+  cap.position.set(0, 2.72, 0);
+  g.add(cap);
+  const brim = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.08, 0.42), matAccent);
+  brim.position.set(0, 2.63, -0.24);
+  g.add(brim);
+  const backpack = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.7, 0.28), matAccent);
+  backpack.position.set(0, 1.52, 0.36);
+  g.add(backpack);
+  const legGeo = new THREE.BoxGeometry(0.28, 0.95, 0.3);
+  const legL = new THREE.Mesh(legGeo, matDark); legL.position.set(-0.2, 0.52, 0); g.add(legL);
+  const legR = new THREE.Mesh(legGeo, matDark); legR.position.set(0.2, 0.52, 0); g.add(legR);
+  const armGeo = new THREE.BoxGeometry(0.2, 0.8, 0.24);
+  const armL = new THREE.Mesh(armGeo, matBody); armL.position.set(-0.62, 1.52, 0); g.add(armL);
+  const armR = new THREE.Mesh(armGeo, matBody); armR.position.set(0.62, 1.52, 0); g.add(armR);
+  g.traverse((o) => { o.castShadow = true; });
+  g.visible = false;
+  scene.add(g);
+
+  const tag = document.createElement('div');
+  tag.className = 'name-tag';
+  tag.style.display = 'none';
+  ui.hud.appendChild(tag);
+
+  return { group: g, body, legL, legR, armL, armR, tag, runPhase: Math.random() * 6 };
+}
+
+function ensureRemotePeer(id) {
+  if (NET.peers.has(id)) return NET.peers.get(id);
+  if (id === selfId) return null;
+  const idx = Math.min(NET.peers.size + 1, PLAYER_COLORS.length - 1);
+  const color = PLAYER_COLORS[idx % PLAYER_COLORS.length];
+  const visual = makeRemoteRunner(color);
+  const p = {
+    id, name: 'Friend', color,
+    lane: 1, x: LANE[1], y: 0, targetX: LANE[1], targetY: 0,
+    distance: 0, score: 0, coins: 0, alive: true, phase: 'menu',
+    lastSeen: performance.now(), ...visual,
+  };
+  NET.peers.set(id, p);
+  renderLobbyPlayers();
+  updateRaceBoard();
+  return p;
+}
+
+function removeRemotePeer(id) {
+  const p = NET.peers.get(id);
+  if (!p) return;
+  scene.remove(p.group);
+  if (p.tag && p.tag.parentNode) p.tag.parentNode.removeChild(p.tag);
+  NET.peers.delete(id);
+  renderLobbyPlayers();
+  updateRaceBoard();
+}
+
+function clearRemotePeers() {
+  for (const id of Array.from(NET.peers.keys())) removeRemotePeer(id);
+}
+
+function disconnectRoom() {
+  try { if (NET.room && NET.room.leave) NET.room.leave(); } catch (e) { /* ignore */ }
+  NET.room = null;
+  NET.roomCode = '';
+  NET.seed = 0;
+  NET.host = false;
+  NET.sendState = NET.sendHello = NET.sendSeed = NET.sendStart = NET.sendBye = null;
+  clearRemotePeers();
+  ui.btnMpLeave.disabled = true;
+  ui.mpRoom.value = '';
+  ui.raceBoard.innerHTML = '';
+  ui.raceResult.innerHTML = '';
+  ui.raceResult.classList.remove('show');
+  setNetStatus('offline', '');
+  renderLobbyPlayers();
+  // Return to normal non-seeded runs.
+  gameRng = Math.random;
+}
+
+async function connectRoom(code, asHost) {
+  if (NET.room) disconnectRoom();
+  const roomCode = (code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  if (!roomCode) { setNetStatus('enter room code', 'err'); return; }
+
+  setNetStatus('loading...', '');
+  const ok = await loadNet();
+  if (!ok || !joinRoom) { setNetStatus('multiplayer unavailable', 'err'); return; }
+
+  NET.roomCode = roomCode;
+  NET.host = !!asHost;
+  NET.seed = asHost ? ((Math.random() * 0xffffffff) >>> 0) : 0;
+  ui.mpRoom.value = roomCode;
+  ui.btnMpLeave.disabled = false;
+  setNetStatus('connecting...', '');
+
+  let room;
+  try {
+    room = joinRoom({ appId: 'subway-sprint-race-v1' }, 'ss-' + roomCode);
+  } catch (e) {
+    setNetStatus('network unavailable', 'err');
+    NET.room = null;
+    ui.btnMpLeave.disabled = true;
+    return;
+  }
+  NET.room = room;
+
+  const [sendHello, getHello] = room.makeAction('hello');
+  const [sendSeed, getSeed] = room.makeAction('seed');
+  const [sendState, getState] = room.makeAction('state');
+  const [sendStart, getStart] = room.makeAction('start');
+  const [sendBye] = room.makeAction('bye');
+  NET.sendHello = sendHello;
+  NET.sendSeed = sendSeed;
+  NET.sendState = sendState;
+  NET.sendStart = sendStart;
+  NET.sendBye = sendBye;
+
+  room.onPeerJoin((peerId) => {
+    if (NET.peers.size >= 2) {
+      // Room full (3 players total). Ignore extra peers.
+      return;
+    }
+    ensureRemotePeer(peerId);
+    sendHello({ name: netName(), seed: NET.seed || 0, host: NET.host }, peerId);
+    if (NET.seed) sendSeed({ seed: NET.seed }, peerId);
+    // If we're already playing, tell them.
+    if (G.phase === 'playing' || G.phase === 'dying' || G.phase === 'paused') {
+      sendStart({ seed: NET.seed || 0 }, peerId);
+    }
+    setNetStatus('room ' + NET.roomCode + ' (' + (NET.peers.size + 1) + '/3)', 'live');
+    renderLobbyPlayers();
+  });
+
+  room.onPeerLeave((peerId) => {
+    removeRemotePeer(peerId);
+    if (NET.room) setNetStatus(NET.peers.size ? ('room ' + NET.roomCode + ' (' + (NET.peers.size + 1) + '/3)') : ('room ' + NET.roomCode + ' (waiting)'), NET.peers.size ? 'live' : '');
+  });
+
+  getHello((data, peerId) => {
+    const p = ensureRemotePeer(peerId);
+    if (!p || !data) return;
+    p.name = String(data.name || 'Friend').slice(0, 12);
+    p.lastSeen = performance.now();
+    if (!NET.seed && data.seed) NET.seed = data.seed >>> 0;
+    renderLobbyPlayers();
+    updateRaceBoard();
+  });
+
+  getSeed((data) => {
+    if (!data) return;
+    if (!NET.seed && data.seed) {
+      NET.seed = data.seed >>> 0;
+      setNetStatus('room ' + NET.roomCode + ' (synced)', 'live');
+    }
+  });
+
+  getStart((data) => {
+    if (data && data.seed) NET.seed = data.seed >>> 0;
+  });
+
+  getState((data, peerId) => {
+    const p = ensureRemotePeer(peerId);
+    if (!p || !data) return;
+    p.name = String(data.name || p.name || 'Friend').slice(0, 12);
+    p.lane = clamp((data.lane | 0), 0, 2);
+    p.targetX = typeof data.x === 'number' ? data.x : LANE[p.lane];
+    p.targetY = typeof data.y === 'number' ? data.y : 0;
+    p.distance = Number(data.distance) || 0;
+    p.score = Number(data.score) || 0;
+    p.coins = Number(data.coins) || 0;
+    p.alive = !!data.alive;
+    p.phase = data.phase || 'playing';
+    p.lastSeen = performance.now();
+  });
+
+  renderLobbyPlayers();
+  // Announce ourselves (useful when joining an existing room).
+  sendHello({ name: netName(), seed: NET.seed || 0, host: NET.host });
+  if (NET.seed) sendSeed({ seed: NET.seed });
+  setNetStatus('room ' + NET.roomCode + ' (waiting)', 'live');
+}
+
+function netBroadcastState(force) {
+  if (!NET.room || !NET.sendState) return;
+  const now = performance.now();
+  if (!force && now - NET.lastSync < 100) return;
+  NET.lastSync = now;
+  const payload = {
+    name: netName(),
+    lane: player.lane,
+    x: player.x,
+    y: player.y,
+    distance: G.distance,
+    score: Math.floor(G.distance) + G.coins * CFG.coinValue,
+    coins: G.coins,
+    alive: G.phase === 'playing' || G.phase === 'paused',
+    phase: G.phase,
+  };
+  try { NET.sendState(payload); } catch (e) { /* ignore */ }
+}
+
+function netBroadcastHello() {
+  if (!NET.room || !NET.sendHello) return;
+  try { NET.sendHello({ name: netName(), seed: NET.seed || 0, host: NET.host }); } catch (e) {}
+}
+
+function beginRaceSeed() {
+  if (NET.room) {
+    if (!NET.seed) NET.seed = ((Math.random() * 0xffffffff) >>> 0);
+    gameRng = makeRng(NET.seed);
+    if (NET.sendSeed) { try { NET.sendSeed({ seed: NET.seed }); } catch (e) {} }
+    if (NET.sendStart) { try { NET.sendStart({ seed: NET.seed }); } catch (e) {} }
+  } else {
+    gameRng = Math.random;
+  }
+}
+
+function updateRemotePlayers(dt) {
+  for (const p of NET.peers.values()) {
+    p.x = dampV(p.x, p.targetX, 12, dt);
+    p.y = dampV(p.y, p.targetY, 14, dt);
+    // Place remote runner in world space relative to local distance.
+    const relZ = -(p.distance - G.distance) * 0.18; // visual offset only
+    const clampedZ = clamp(relZ, -90, 40);
+    p.group.visible = p.phase !== 'menu';
+    p.group.position.set(p.x, Math.max(0, p.y), clampedZ);
+    p.group.rotation.y = Math.PI;
+
+    // simple run animation
+    p.runPhase += dt * (p.alive ? 10 : 0);
+    const sw = Math.sin(p.runPhase);
+    if (!p.alive) {
+      p.body.rotation.x = 1.1;
+      p.legL.rotation.x = -0.4;
+      p.legR.rotation.x = 0.7;
+      p.armL.rotation.x = 1.6;
+      p.armR.rotation.x = -0.6;
+    } else {
+      p.body.rotation.x = 0;
+      const airborne = p.y > 0.3;
+      if (airborne) {
+        p.legL.rotation.x = 0.9; p.legR.rotation.x = 0.2;
+        p.armL.rotation.x = 2.2; p.armR.rotation.x = 2.2;
+      } else {
+        p.legL.rotation.x = sw * 0.8;
+        p.legR.rotation.x = -sw * 0.8;
+        p.armL.rotation.x = -sw * 0.8;
+        p.armR.rotation.x = sw * 0.8;
+      }
+    }
+
+    // name tag
+    if (p.group.visible) {
+      const v = p.group.position.clone();
+      v.y += 3.3;
+      v.project(camera);
+      const onScreen = v.z < 1 && Math.abs(v.x) < 1.2 && Math.abs(v.y) < 1.2;
+      p.tag.style.display = onScreen ? 'block' : 'none';
+      if (onScreen) {
+        p.tag.style.left = ((v.x * 0.5 + 0.5) * window.innerWidth) + 'px';
+        p.tag.style.top = ((-v.y * 0.5 + 0.5) * window.innerHeight) + 'px';
+        p.tag.textContent = p.name + (p.alive ? '' : ' 💥');
+        p.tag.style.borderColor = p.color;
+      }
+    } else {
+      p.tag.style.display = 'none';
+    }
+  }
+}
+
+function updateRaceBoard() {
+  if (!NET.room) { ui.raceBoard.innerHTML = ''; return; }
+  const me = {
+    id: selfId,
+    name: netName(),
+    color: PLAYER_COLORS[0],
+    score: Math.floor(G.distance) + G.coins * CFG.coinValue,
+    distance: G.distance,
+    alive: G.phase === 'playing' || G.phase === 'paused',
+    me: true,
+  };
+  const list = [me];
+  for (const p of NET.peers.values()) {
+    list.push({ id: p.id, name: p.name, color: p.color, score: p.score, distance: p.distance, alive: p.alive, me: false });
+  }
+  list.sort((a, b) => b.score - a.score || b.distance - a.distance);
+  ui.raceBoard.innerHTML = list.map((p, i) => {
+    const cls = 'race-row' + (p.me ? ' me' : '') + (!p.alive ? ' dim' : '');
+    const tag = p.alive ? '' : '<span class="race-tag">OUT</span>';
+    return '<div class="' + cls + '">' +
+      '<span class="race-pos">' + (i + 1) + '</span>' +
+      '<span class="mp-dot" style="background:' + p.color + '"></span>' +
+      '<span class="race-name">' + escapeHtml(p.name) + '</span>' +
+      '<span class="race-score">' + Math.floor(p.score).toLocaleString('en-US') + tag + '</span>' +
+      '</div>';
+  }).join('');
+}
+
+function renderRaceResult() {
+  if (!NET.room) { ui.raceResult.innerHTML = ''; ui.raceResult.classList.remove('show'); return; }
+  const me = { id: selfId, name: netName(), color: PLAYER_COLORS[0], score: G.score, alive: false, me: true };
+  const list = [me];
+  for (const p of NET.peers.values()) list.push({ id: p.id, name: p.name, color: p.color, score: p.score, alive: p.alive, me: false });
+  list.sort((a, b) => b.score - a.score);
+  ui.raceResult.innerHTML = '<div class="mp-title" style="margin:2px 0 6px;color:#ffd36d;">RACE STANDINGS</div>' + list.map((p, i) => {
+    return '<div class="race-row' + (p.me ? ' me' : '') + '">' +
+      '<span class="race-pos">' + (i + 1) + '</span>' +
+      '<span class="mp-dot" style="background:' + p.color + '"></span>' +
+      '<span class="race-name">' + escapeHtml(p.name) + (p.me ? ' (you)' : '') + '</span>' +
+      '<span class="race-score">' + Math.floor(p.score).toLocaleString('en-US') + '</span>' +
+      '</div>';
+  }).join('');
+  ui.raceResult.classList.add('show');
+}
+
+/* ============================================================
    15. GAME FLOW
    ============================================================ */
 
@@ -1636,12 +2062,15 @@ function startGame() {
   Sound.resume();
   Sound.setMuted(G.muted);
 
+  beginRaceSeed();
   resetRun();
   prefillWorld();
   G.phase = 'playing';
   showScreen('hud');
   updateHUD();
   updatePowerHUD();
+  updateRaceBoard();
+  netBroadcastState(true);
   Sound.click();
 }
 
@@ -1664,6 +2093,7 @@ function enterMenu() {
   G.phase = 'menu';
   resetRun();
   G.speed = 8;
+  gameRng = Math.random;
 
   // Attract-mode scenery
   coinLine(1, -34, 6, false);
@@ -1671,7 +2101,11 @@ function enterMenu() {
   coinLine(2, -110, 6, false);
 
   ui.startBest.textContent = G.best.toLocaleString('en-US');
+  ui.raceResult.innerHTML = '';
+  ui.raceResult.classList.remove('show');
   showScreen('start');
+  updateRaceBoard();
+  netBroadcastState(true);
 }
 
 function die() {
@@ -1681,6 +2115,7 @@ function die() {
   G.shake = 0.8;
   player.rolling = false;
   Sound.crash();
+  netBroadcastState(true);
   try {
     if (navigator.vibrate) navigator.vibrate(70);
   } catch (e) { /* ignore */ }
@@ -1700,7 +2135,9 @@ function finishDeath() {
   ui.overCoins.textContent = String(G.coins);
   ui.overBest.textContent = G.best.toLocaleString('en-US');
   ui.newBest.classList.toggle('show', isBest);
+  renderRaceResult();
   showScreen('over');
+  netBroadcastState(true);
 }
 
 function updateShake(dt) {
@@ -1714,12 +2151,16 @@ function updateShake(dt) {
 function update(dt) {
   G.time += dt;
 
-  if (G.phase === 'paused') return;
+  if (G.phase === 'paused') {
+    updateRemotePlayers(dt);
+    return;
+  }
 
   if (G.phase === 'menu') {
     moveWorld(8 * dt, dt);
     updateObjects(dt, false);
     animateHero(dt);
+    updateRemotePlayers(dt);
     return;
   }
 
@@ -1727,6 +2168,7 @@ function update(dt) {
     G.deathT += dt;
     updateShake(dt);
     animateHero(dt);
+    updateRemotePlayers(dt);
     if (G.deathT > 0.9) finishDeath();
     return;
   }
@@ -1734,6 +2176,7 @@ function update(dt) {
   if (G.phase === 'over') {
     updateShake(dt);
     animateHero(dt);
+    updateRemotePlayers(dt);
     return;
   }
 
@@ -1755,10 +2198,13 @@ function update(dt) {
     updateSpawner(dt);
     updateHUD();
     updatePowerHUD();
+    netBroadcastState(false);
+    if (NET.room) updateRaceBoard();
   }
 
   animateHero(dt);
   updateShake(dt);
+  updateRemotePlayers(dt);
 }
 
 /* ============================================================
@@ -1932,6 +2378,23 @@ ui.btnSound.addEventListener('click', () => {
   Sound.init();
   Sound.resume();
   Sound.click();
+});
+
+ui.mpName.value = NET.name;
+ui.mpName.addEventListener('change', () => { netName(); netBroadcastHello(); renderLobbyPlayers(); updateRaceBoard(); });
+ui.mpRoom.addEventListener('input', () => { ui.mpRoom.value = ui.mpRoom.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6); });
+ui.btnMpCreate.addEventListener('click', async () => {
+  netName();
+  const code = makeRoomCode();
+  await connectRoom(code, true);
+});
+ui.btnMpJoin.addEventListener('click', async () => {
+  netName();
+  await connectRoom(ui.mpRoom.value, false);
+});
+ui.btnMpLeave.addEventListener('click', () => {
+  if (NET.sendBye) { try { NET.sendBye({ bye: true }); } catch (e) {} }
+  disconnectRoom();
 });
 
 window.addEventListener('resize', onResize);

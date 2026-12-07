@@ -41,6 +41,7 @@
     </div>
 
     <div id="hud-powers"></div>
+    <div id="race-board" class="race-board" aria-live="polite"></div>
   </div>
 
   <!-- ============ START SCREEN ============ -->
@@ -67,6 +68,25 @@
       <button class="btn btn-play" id="btn-play">
         <span>TAP / CLICK TO PLAY</span>
       </button>
+
+      <div class="mp-card">
+        <div class="mp-head">
+          <span class="mp-title">ONLINE RACE (3 PLAYERS)</span>
+          <span class="mp-status" id="mp-status">offline</span>
+        </div>
+        <div class="mp-row">
+          <input class="mp-input" id="mp-name" maxlength="12" placeholder="Your name" autocomplete="nickname" />
+          <input class="mp-input mp-code" id="mp-room" maxlength="6" placeholder="ROOM" autocomplete="off" />
+        </div>
+        <div class="mp-row">
+          <button class="btn btn-small" id="btn-mp-create">CREATE</button>
+          <button class="btn btn-small btn-ghost" id="btn-mp-join">JOIN</button>
+          <button class="btn btn-small btn-ghost" id="btn-mp-leave" disabled>LEAVE</button>
+        </div>
+        <div class="mp-players" id="mp-players"></div>
+        <p class="mp-note">Create a room, share the code, then press Play. Same track, max 3 racers.</p>
+      </div>
+
       <p class="best-line">BEST <b id="start-best">0</b></p>
     </div>
   </section>
@@ -100,6 +120,7 @@
         </div>
       </div>
       <p class="new-best" id="new-best">★ NEW HIGH SCORE ★</p>
+      <div id="race-result" class="race-result"></div>
       <button class="btn btn-play" id="btn-again">PLAY AGAIN</button>
       <button class="btn btn-ghost" id="btn-menu">MENU</button>
     </div>
