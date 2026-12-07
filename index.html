@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#8fd6ff" />
+<title>Subway Sprint — 3D Endless Runner</title>
+<link rel="stylesheet" href="style.css" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23ffca3a'/%3E%3Ccircle cx='32' cy='32' r='17' fill='%23f78c1e'/%3E%3Ccircle cx='32' cy='32' r='10' fill='%23fff3c4'/%3E%3C/svg%3E" />
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+  }
+}
+</script>
+</head>
+<body>
+
+<div id="app">
+  <canvas id="scene" aria-label="Subway Sprint game canvas"></canvas>
+
+  <!-- ============ HUD ============ -->
+  <div id="hud" aria-hidden="true">
+    <div class="hud-top">
+      <div class="stat score-stat">
+        <span class="stat-label">SCORE</span>
+        <span class="stat-value" id="hud-score">0</span>
+      </div>
+
+      <div class="hud-actions">
+        <button class="icon-btn" id="btn-sound" title="Toggle sound" aria-label="Toggle sound">♪</button>
+        <button class="icon-btn" id="btn-pause" title="Pause" aria-label="Pause">❙❙</button>
+      </div>
+
+      <div class="stat coin-stat">
+        <span class="stat-label">COINS</span>
+        <span class="stat-value coin-value"><i class="coin-dot"></i><span id="hud-coins">0</span></span>
+      </div>
+    </div>
+
+    <div id="hud-powers"></div>
+  </div>
+
+  <!-- ============ START SCREEN ============ -->
+  <section class="overlay show" id="screen-start">
+    <div class="panel">
+      <div class="title-wrap">
+        <h1 class="game-title">SUBWAY<br /><span>SPRINT</span></h1>
+        <div class="title-badge">3D RUNNER</div>
+      </div>
+      <p class="tagline">Three lanes. No brakes. Grab coins, dodge trains.</p>
+
+      <div class="keys">
+        <div class="key-card">
+          <div class="key-row"><kbd>←</kbd><kbd>→</kbd><span>switch lanes</span></div>
+          <div class="key-row"><kbd>↑</kbd><span>jump</span><kbd>↓</kbd><span>roll</span></div>
+          <div class="key-row muted">or <b>W A S D</b></div>
+        </div>
+        <div class="key-card">
+          <div class="swipe-icon">☝</div>
+          <div class="key-row muted">swipe on touch screens</div>
+        </div>
+      </div>
+
+      <button class="btn btn-play" id="btn-play">
+        <span>TAP / CLICK TO PLAY</span>
+      </button>
+      <p class="best-line">BEST <b id="start-best">0</b></p>
+    </div>
+  </section>
+
+  <!-- ============ PAUSE SCREEN ============ -->
+  <section class="overlay" id="screen-pause">
+    <div class="panel panel-small">
+      <h2 class="panel-title">PAUSED</h2>
+      <p class="tagline">Catch your breath.</p>
+      <button class="btn" id="btn-resume">RESUME</button>
+      <button class="btn btn-ghost" id="btn-quit">EXIT TO MENU</button>
+    </div>
+  </section>
+
+  <!-- ============ GAME OVER SCREEN ============ -->
+  <section class="overlay" id="screen-over">
+    <div class="panel">
+      <h2 class="panel-title over-title">WIPEOUT!</h2>
+      <div class="results">
+        <div class="result">
+          <span class="result-label">SCORE</span>
+          <span class="result-value" id="over-score">0</span>
+        </div>
+        <div class="result">
+          <span class="result-label">COINS</span>
+          <span class="result-value gold" id="over-coins">0</span>
+        </div>
+        <div class="result">
+          <span class="result-label">BEST</span>
+          <span class="result-value" id="over-best">0</span>
+        </div>
+      </div>
+      <p class="new-best" id="new-best">★ NEW HIGH SCORE ★</p>
+      <button class="btn btn-play" id="btn-again">PLAY AGAIN</button>
+      <button class="btn btn-ghost" id="btn-menu">MENU</button>
+    </div>
+  </section>
+
+  <div id="fatal" class="fatal" hidden>
+    <div class="panel panel-small">
+      <h2 class="panel-title">Could not start</h2>
+      <p class="tagline" id="fatal-msg">Three.js failed to load from the CDN.</p>
+      <p class="tagline">Check your internet connection and reload the page.</p>
+    </div>
+  </div>
+</div>
+
+<script>
+  window.addEventListener('error', function (e) {
+    if (!e || !e.message) return;
+    var f = document.getElementById('fatal');
+    var m = document.getElementById('fatal-msg');
+    if (f && m && !f.hasAttribute('data-shown')) {
+      f.setAttribute('data-shown', '1');
+      m.textContent = 'Error: ' + e.message;
+      f.hidden = false;
+    }
+  });
+</script>
+<script type="module" src="game.js"></script>
+</body>
+</html>
