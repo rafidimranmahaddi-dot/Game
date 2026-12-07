@@ -5,14 +5,29 @@
 
 import * as THREE from 'three';
 
-let joinRoom = null;
-let selfId = 'solo-' + Math.random().toString(36).slice(2, 9);
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyDlqb1yLfrIof-fAklOiPmeOww5SwQLBkc",
+  authDomain: "subway-sprint.firebaseapp.com",
+  databaseURL: "https://subway-sprint-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "subway-sprint",
+  storageBucket: "subway-sprint.firebasestorage.app",
+  messagingSenderId: "327074808753",
+  appId: "1:327074808753:web:b13f335173372072f4b390",
+  measurementId: "G-2NMG8BCX2P"
+};
+
+let FB = null;
+let selfId = localStorage.getItem('subwaySprint.pid') || ('p-' + Math.random().toString(36).slice(2, 10));
+localStorage.setItem('subwaySprint.pid', selfId);
+
 async function loadNet() {
-  if (joinRoom) return true;
+  if (FB) return true;
   try {
-    const mod = await import('https://esm.sh/trystero@0.20.1/nostr');
-    joinRoom = mod.joinRoom;
-    selfId = mod.selfId || selfId;
+    const appMod = await import('https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js');
+    const dbMod = await import('https://www.gstatic.com/firebasejs/10.12.5/firebase-database.js');
+    const app = appMod.initializeApp(FIREBASE_CONFIG);
+    const db = dbMod.getDatabase(app);
+    FB = { ...dbMod, db };
     return true;
   } catch (e) {
     console.warn('Multiplayer unavailable:', e);
@@ -1614,7 +1629,8 @@ function toggleMute() {
 }
 
 /* ============================================================
-   15. MULTIPLAYER (online race, P2P via Trystero/Nostr)
+﻿/* ============================================================
+   15. MULTIPLAYER (online race via Firebase Realtime Database)
    ============================================================ */
 
 const NET = {
@@ -1624,13 +1640,9 @@ const NET = {
   seed: 0,
   host: false,
   peers: new Map(), // id -> remote player
-  sendState: null,
-  sendHello: null,
-  sendSeed: null,
-  sendStart: null,
-  sendBye: null,
   lastSync: 0,
   status: 'offline',
+  unsubRoom: null,
 };
 
 const PLAYER_COLORS = ['#59d6ff', '#ff7ad9', '#7dff9a'];
@@ -1664,7 +1676,7 @@ function roomPlayerList() {
 
 function renderLobbyPlayers() {
   ui.mpPlayers.innerHTML = '';
-  if (!NET.room) return;
+  if (!NET.roomCode) return;
   for (const p of roomPlayerList()) {
     const el = document.createElement('span');
     el.className = 'mp-pill';
@@ -1718,10 +1730,11 @@ function makeRemoteRunner(color) {
 }
 
 function ensureRemotePeer(id) {
-  if (NET.peers.has(id)) return NET.peers.get(id);
   if (id === selfId) return null;
-  const idx = Math.min(NET.peers.size + 1, PLAYER_COLORS.length - 1);
-  const color = PLAYER_COLORS[idx % PLAYER_COLORS.length];
+  if (NET.peers.has(id)) return NET.peers.get(id);
+  const used = new Set([PLAYER_COLORS[0]]);
+  for (const p of NET.peers.values()) used.add(p.color);
+  const color = PLAYER_COLORS.find((c) => !used.has(c)) || PLAYER_COLORS[(NET.peers.size + 1) % PLAYER_COLORS.length];
   const visual = makeRemoteRunner(color);
   const p = {
     id, name: 'Friend', color,
@@ -1750,12 +1763,18 @@ function clearRemotePeers() {
 }
 
 function disconnectRoom() {
-  try { if (NET.room && NET.room.leave) NET.room.leave(); } catch (e) { /* ignore */ }
+  try {
+    if (NET.unsubRoom) NET.unsubRoom();
+    if (FB && NET.roomCode) {
+      const playerRef = FB.ref(FB.db, `rooms/${NET.roomCode}/players/${selfId}`);
+      FB.remove(playerRef).catch(() => {});
+    }
+  } catch (e) { /* ignore */ }
   NET.room = null;
   NET.roomCode = '';
   NET.seed = 0;
   NET.host = false;
-  NET.sendState = NET.sendHello = NET.sendSeed = NET.sendStart = NET.sendBye = null;
+  NET.unsubRoom = null;
   clearRemotePeers();
   ui.btnMpLeave.disabled = true;
   ui.mpRoom.value = '';
@@ -1764,117 +1783,132 @@ function disconnectRoom() {
   ui.raceResult.classList.remove('show');
   setNetStatus('offline', '');
   renderLobbyPlayers();
-  // Return to normal non-seeded runs.
   gameRng = Math.random;
 }
 
 async function connectRoom(code, asHost) {
-  if (NET.room) disconnectRoom();
+  if (NET.room || NET.roomCode) disconnectRoom();
   const roomCode = (code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
   if (!roomCode) { setNetStatus('enter room code', 'err'); return; }
 
   setNetStatus('loading...', '');
   const ok = await loadNet();
-  if (!ok || !joinRoom) { setNetStatus('multiplayer unavailable', 'err'); return; }
+  if (!ok || !FB) { setNetStatus('multiplayer unavailable', 'err'); return; }
 
   NET.roomCode = roomCode;
   NET.host = !!asHost;
-  NET.seed = asHost ? ((Math.random() * 0xffffffff) >>> 0) : 0;
   ui.mpRoom.value = roomCode;
   ui.btnMpLeave.disabled = false;
   setNetStatus('connecting...', '');
 
-  let room;
   try {
-    room = joinRoom({ appId: 'subway-sprint-race-v1' }, 'ss-' + roomCode);
-  } catch (e) {
-    setNetStatus('network unavailable', 'err');
-    NET.room = null;
-    ui.btnMpLeave.disabled = true;
-    return;
-  }
-  NET.room = room;
+    const roomRef = FB.ref(FB.db, `rooms/${roomCode}`);
+    const playersRef = FB.ref(FB.db, `rooms/${roomCode}/players`);
+    const myRef = FB.ref(FB.db, `rooms/${roomCode}/players/${selfId}`);
 
-  const [sendHello, getHello] = room.makeAction('hello');
-  const [sendSeed, getSeed] = room.makeAction('seed');
-  const [sendState, getState] = room.makeAction('state');
-  const [sendStart, getStart] = room.makeAction('start');
-  const [sendBye] = room.makeAction('bye');
-  NET.sendHello = sendHello;
-  NET.sendSeed = sendSeed;
-  NET.sendState = sendState;
-  NET.sendStart = sendStart;
-  NET.sendBye = sendBye;
-
-  room.onPeerJoin((peerId) => {
-    if (NET.peers.size >= 2) {
-      // Room full (3 players total). Ignore extra peers.
+    // Ensure room/seed exists and enforce max 3 players.
+    const snap = await FB.get(roomRef);
+    const roomVal = snap.exists() ? snap.val() : null;
+    const existingPlayers = roomVal && roomVal.players ? Object.keys(roomVal.players) : [];
+    const alreadyThere = existingPlayers.includes(selfId);
+    if (!alreadyThere && existingPlayers.length >= 3) {
+      setNetStatus('room is full (3/3)', 'err');
+      NET.roomCode = '';
+      ui.btnMpLeave.disabled = true;
       return;
     }
-    ensureRemotePeer(peerId);
-    sendHello({ name: netName(), seed: NET.seed || 0, host: NET.host }, peerId);
-    if (NET.seed) sendSeed({ seed: NET.seed }, peerId);
-    // If we're already playing, tell them.
-    if (G.phase === 'playing' || G.phase === 'dying' || G.phase === 'paused') {
-      sendStart({ seed: NET.seed || 0 }, peerId);
+
+    let seed = roomVal && roomVal.seed ? (roomVal.seed >>> 0) : 0;
+    if (!seed) {
+      seed = ((Math.random() * 0xffffffff) >>> 0);
+      await FB.update(roomRef, { seed, createdAt: FB.serverTimestamp() });
     }
-    setNetStatus('room ' + NET.roomCode + ' (' + (NET.peers.size + 1) + '/3)', 'live');
-    renderLobbyPlayers();
-  });
+    NET.seed = seed;
 
-  room.onPeerLeave((peerId) => {
-    removeRemotePeer(peerId);
-    if (NET.room) setNetStatus(NET.peers.size ? ('room ' + NET.roomCode + ' (' + (NET.peers.size + 1) + '/3)') : ('room ' + NET.roomCode + ' (waiting)'), NET.peers.size ? 'live' : '');
-  });
+    const myState = {
+      name: netName(),
+      lane: player.lane,
+      x: player.x,
+      y: player.y,
+      distance: 0,
+      score: 0,
+      coins: 0,
+      alive: true,
+      phase: G.phase || 'menu',
+      ts: Date.now(),
+    };
+    await FB.set(myRef, myState);
+    try { FB.onDisconnect(myRef).remove(); } catch (e) { /* ignore */ }
 
-  getHello((data, peerId) => {
-    const p = ensureRemotePeer(peerId);
-    if (!p || !data) return;
-    p.name = String(data.name || 'Friend').slice(0, 12);
-    p.lastSeen = performance.now();
-    if (!NET.seed && data.seed) NET.seed = data.seed >>> 0;
+    NET.unsubRoom = FB.onValue(roomRef, (snapshot) => {
+      const val = snapshot.val() || {};
+      if (val.seed && !NET.seed) NET.seed = val.seed >>> 0;
+      const players = val.players || {};
+      const ids = Object.keys(players);
+      // Remove peers that left.
+      for (const id of Array.from(NET.peers.keys())) {
+        if (!players[id]) removeRemotePeer(id);
+      }
+      // Update peers.
+      let colorIndex = 1;
+      for (const id of ids) {
+        if (id === selfId) continue;
+        let p = NET.peers.get(id);
+        if (!p) {
+          // Assign next available color.
+          const used = new Set([PLAYER_COLORS[0]]);
+          for (const ex of NET.peers.values()) used.add(ex.color);
+          const color = PLAYER_COLORS.find((c) => !used.has(c)) || PLAYER_COLORS[colorIndex % PLAYER_COLORS.length];
+          p = ensureRemotePeerWithColor(id, color);
+        }
+        if (!p) continue;
+        const d = players[id] || {};
+        p.name = String(d.name || p.name || 'Friend').slice(0, 12);
+        p.lane = clamp((d.lane | 0), 0, 2);
+        p.targetX = typeof d.x === 'number' ? d.x : LANE[p.lane];
+        p.targetY = typeof d.y === 'number' ? d.y : 0;
+        p.distance = Number(d.distance) || 0;
+        p.score = Number(d.score) || 0;
+        p.coins = Number(d.coins) || 0;
+        p.alive = !!d.alive;
+        p.phase = d.phase || 'playing';
+        p.lastSeen = performance.now();
+        colorIndex++;
+      }
+      setNetStatus('room ' + NET.roomCode + ' (' + (ids.length) + '/3)', 'live');
+      renderLobbyPlayers();
+      updateRaceBoard();
+    });
+
     renderLobbyPlayers();
     updateRaceBoard();
-  });
+  } catch (e) {
+    console.warn('Room connect failed:', e);
+    setNetStatus('connect failed', 'err');
+    NET.roomCode = '';
+    NET.unsubRoom = null;
+    ui.btnMpLeave.disabled = true;
+  }
+}
 
-  getSeed((data) => {
-    if (!data) return;
-    if (!NET.seed && data.seed) {
-      NET.seed = data.seed >>> 0;
-      setNetStatus('room ' + NET.roomCode + ' (synced)', 'live');
-    }
-  });
-
-  getStart((data) => {
-    if (data && data.seed) NET.seed = data.seed >>> 0;
-  });
-
-  getState((data, peerId) => {
-    const p = ensureRemotePeer(peerId);
-    if (!p || !data) return;
-    p.name = String(data.name || p.name || 'Friend').slice(0, 12);
-    p.lane = clamp((data.lane | 0), 0, 2);
-    p.targetX = typeof data.x === 'number' ? data.x : LANE[p.lane];
-    p.targetY = typeof data.y === 'number' ? data.y : 0;
-    p.distance = Number(data.distance) || 0;
-    p.score = Number(data.score) || 0;
-    p.coins = Number(data.coins) || 0;
-    p.alive = !!data.alive;
-    p.phase = data.phase || 'playing';
-    p.lastSeen = performance.now();
-  });
-
-  renderLobbyPlayers();
-  // Announce ourselves (useful when joining an existing room).
-  sendHello({ name: netName(), seed: NET.seed || 0, host: NET.host });
-  if (NET.seed) sendSeed({ seed: NET.seed });
-  setNetStatus('room ' + NET.roomCode + ' (waiting)', 'live');
+function ensureRemotePeerWithColor(id, color) {
+  if (id === selfId) return null;
+  if (NET.peers.has(id)) return NET.peers.get(id);
+  const visual = makeRemoteRunner(color);
+  const p = {
+    id, name: 'Friend', color,
+    lane: 1, x: LANE[1], y: 0, targetX: LANE[1], targetY: 0,
+    distance: 0, score: 0, coins: 0, alive: true, phase: 'menu',
+    lastSeen: performance.now(), ...visual,
+  };
+  NET.peers.set(id, p);
+  return p;
 }
 
 function netBroadcastState(force) {
-  if (!NET.room || !NET.sendState) return;
+  if (!FB || !NET.roomCode) return;
   const now = performance.now();
-  if (!force && now - NET.lastSync < 100) return;
+  if (!force && now - NET.lastSync < 120) return;
   NET.lastSync = now;
   const payload = {
     name: netName(),
@@ -1886,21 +1920,25 @@ function netBroadcastState(force) {
     coins: G.coins,
     alive: G.phase === 'playing' || G.phase === 'paused',
     phase: G.phase,
+    ts: Date.now(),
   };
-  try { NET.sendState(payload); } catch (e) { /* ignore */ }
+  try {
+    FB.update(FB.ref(FB.db, `rooms/${NET.roomCode}/players/${selfId}`), payload).catch(() => {});
+  } catch (e) { /* ignore */ }
 }
 
 function netBroadcastHello() {
-  if (!NET.room || !NET.sendHello) return;
-  try { NET.sendHello({ name: netName(), seed: NET.seed || 0, host: NET.host }); } catch (e) {}
+  netBroadcastState(true);
 }
 
 function beginRaceSeed() {
-  if (NET.room) {
+  if (NET.roomCode) {
     if (!NET.seed) NET.seed = ((Math.random() * 0xffffffff) >>> 0);
     gameRng = makeRng(NET.seed);
-    if (NET.sendSeed) { try { NET.sendSeed({ seed: NET.seed }); } catch (e) {} }
-    if (NET.sendStart) { try { NET.sendStart({ seed: NET.seed }); } catch (e) {} }
+    // Persist seed so late joiners get same track.
+    if (FB) {
+      try { FB.update(FB.ref(FB.db, `rooms/${NET.roomCode}`), { seed: NET.seed }).catch(() => {}); } catch (e) {}
+    }
   } else {
     gameRng = Math.random;
   }
@@ -1960,7 +1998,7 @@ function updateRemotePlayers(dt) {
 }
 
 function updateRaceBoard() {
-  if (!NET.room) { ui.raceBoard.innerHTML = ''; return; }
+  if (!NET.roomCode) { ui.raceBoard.innerHTML = ''; return; }
   const me = {
     id: selfId,
     name: netName(),
@@ -1988,7 +2026,7 @@ function updateRaceBoard() {
 }
 
 function renderRaceResult() {
-  if (!NET.room) { ui.raceResult.innerHTML = ''; ui.raceResult.classList.remove('show'); return; }
+  if (!NET.roomCode) { ui.raceResult.innerHTML = ''; ui.raceResult.classList.remove('show'); return; }
   const me = { id: selfId, name: netName(), color: PLAYER_COLORS[0], score: G.score, alive: false, me: true };
   const list = [me];
   for (const p of NET.peers.values()) list.push({ id: p.id, name: p.name, color: p.color, score: p.score, alive: p.alive, me: false });
@@ -2399,6 +2437,11 @@ ui.btnMpLeave.addEventListener('click', () => {
 
 window.addEventListener('resize', onResize);
 window.addEventListener('orientationchange', () => setTimeout(onResize, 120));
+window.addEventListener('beforeunload', () => {
+  try {
+    if (FB && NET.roomCode) FB.remove(FB.ref(FB.db, `rooms/${NET.roomCode}/players/${selfId}`));
+  } catch (e) { /* ignore */ }
+});
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && G.phase === 'playing') pauseGame();

@@ -29,8 +29,8 @@ ramps onto train roofs, and beat your local high score.
 4. Everyone presses **Play** — you race on the same track and see each other live.
 
 Notes:
-- Multiplayer is peer-to-peer (WebRTC via Trystero) with no game server.
-- It needs an internet connection and may not connect on some strict/restricted networks.
+- Multiplayer uses Firebase Realtime Database for room sync (no game server to run yourself).
+- It needs an internet connection.
 - Solo play works exactly as before.
 
 ## Run it locally
